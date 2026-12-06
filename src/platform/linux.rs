@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use vkey::config::Config;
 use vkey::engine::{Action, Engine, InputMethod};
-use vkey::ToggleHotkey;
+use vkey::hotkey::{Hotkey, HotkeyMatcher, Key, Mod};
 
 const EV_SYN: u16 = 0;
 const EV_KEY: u16 = 1;
@@ -319,16 +319,40 @@ fn open_devices() -> Vec<Device> {
     out
 }
 
+const MODIFIERS: [(u16, Mod); 8] = [
+    (KEY_LEFTCTRL, Mod::Ctrl),
+    (KEY_RIGHTCTRL, Mod::Ctrl),
+    (KEY_LEFTSHIFT, Mod::Shift),
+    (KEY_RIGHTSHIFT, Mod::Shift),
+    (KEY_LEFTALT, Mod::Alt),
+    (KEY_RIGHTALT, Mod::Alt),
+    (KEY_LEFTMETA, Mod::Meta),
+    (KEY_RIGHTMETA, Mod::Meta),
+];
+
+/// Mã phím evdev → phím dùng cho phím tắt.
+fn linux_key(code: u16) -> Option<Key> {
+    match code {
+        57 => Some(Key::Space),
+        41 => Some(Key::Grave),
+        2..=10 => Some(Key::Char((b'1' + (code - 2) as u8) as char)),
+        11 => Some(Key::Char('0')),
+        59..=68 => Some(Key::F((code - 58) as u8)),
+        87 => Some(Key::F(11)),
+        88 => Some(Key::F(12)),
+        _ => LETTERS.iter().find(|(k, _)| *k == code).map(|&(_, c)| Key::Char(c)),
+    }
+}
+
 struct State {
     cfg: Config,
     cfg_path: std::path::PathBuf,
     engine: Engine,
-    hotkey: ToggleHotkey,
+    hk: HotkeyMatcher,
     ui: Uinput,
     x: Option<XOut>,
-    shift: [bool; 2],
-    ctrl: [bool; 2],
-    alt_meta: [bool; 4],
+    /// Phím bổ trợ đang giữ, theo thứ tự của MODIFIERS.
+    held: [bool; 8],
     caps: bool,
     swallowed: Vec<u16>,
 }
@@ -371,37 +395,30 @@ impl State {
         }
     }
 
+    fn mod_down(&self, m: Mod) -> bool {
+        MODIFIERS.iter().zip(self.held).any(|(&(_, mm), h)| h && mm == m)
+    }
+
+    fn toggle(&mut self) {
+        self.cfg.enabled = !self.cfg.enabled;
+        self.engine.reset();
+        let _ = self.cfg.save(&self.cfg_path);
+        println!("MeowVKey: {}", if self.cfg.enabled { "Tiếng Việt" } else { "English" });
+    }
+
     fn key_event(&mut self, ev: &InputEvent) {
         let (code, value) = (ev.code, ev.value);
         let down = value != 0;
-        match code {
-            KEY_LEFTSHIFT | KEY_RIGHTSHIFT | KEY_LEFTCTRL | KEY_RIGHTCTRL => {
-                let is_ctrl = matches!(code, KEY_LEFTCTRL | KEY_RIGHTCTRL);
-                let right = matches!(code, KEY_RIGHTSHIFT | KEY_RIGHTCTRL) as usize;
-                if is_ctrl {
-                    self.ctrl[right] = down;
-                } else {
-                    self.shift[right] = down;
-                }
-                if value != 2 {
-                    let any = if is_ctrl { self.ctrl[0] || self.ctrl[1] } else { self.shift[0] || self.shift[1] };
-                    if self.hotkey.modifier(is_ctrl, any) {
-                        self.cfg.enabled = !self.cfg.enabled;
-                        self.engine.reset();
-                        let _ = self.cfg.save(&self.cfg_path);
-                        println!("MeowVKey: {}", if self.cfg.enabled { "Tiếng Việt" } else { "English" });
-                    }
-                }
-                self.forward(ev);
-                return;
+        if let Some(i) = MODIFIERS.iter().position(|&(k, _)| k == code) {
+            let m = MODIFIERS[i].1;
+            let before = self.mod_down(m);
+            self.held[i] = down;
+            let now = self.mod_down(m);
+            if value != 2 && now != before && self.hk.modifier(m, now) {
+                self.toggle();
             }
-            KEY_LEFTALT | KEY_RIGHTALT | KEY_LEFTMETA | KEY_RIGHTMETA => {
-                let i = [KEY_LEFTALT, KEY_RIGHTALT, KEY_LEFTMETA, KEY_RIGHTMETA].iter().position(|&k| k == code).unwrap();
-                self.alt_meta[i] = down;
-                self.forward(ev);
-                return;
-            }
-            _ => {}
+            self.forward(ev);
+            return;
         }
         if value == 0 {
             if let Some(i) = self.swallowed.iter().position(|&k| k == code) {
@@ -419,13 +436,17 @@ impl State {
             }
             return;
         }
-        self.hotkey.other_key();
+        if self.hk.key(linux_key(code)) {
+            self.swallowed.push(code);
+            self.toggle();
+            return;
+        }
         if code == KEY_CAPSLOCK {
             self.caps = !self.caps;
             self.forward(ev);
             return;
         }
-        let modded = self.ctrl.iter().chain(self.alt_meta.iter()).any(|&b| b);
+        let modded = self.mod_down(Mod::Ctrl) || self.mod_down(Mod::Alt) || self.mod_down(Mod::Meta);
         if !self.cfg.enabled || modded {
             self.engine.reset();
             self.forward(ev);
@@ -436,7 +457,7 @@ impl State {
             self.forward(ev);
             return;
         }
-        let shift = self.shift[0] || self.shift[1];
+        let shift = self.mod_down(Mod::Shift);
         match key_char(code, shift, self.caps).map(|c| self.engine.process(c)) {
             Some(Action::Replace { backspaces, text }) => {
                 self.swallowed.push(code);
@@ -455,26 +476,36 @@ const HELP: &str = "MeowVKey - bộ gõ tiếng Việt cho Linux
 
 Cách dùng: sudo -E meow-vkey [tuỳ chọn]
   --telex | --vni     chọn kiểu gõ (lưu vào cấu hình)
+  --hotkey <tổ hợp>   phím tắt bật/tắt, vd: ctrl+shift, alt+z, super+space, f9
   --help              hiện hướng dẫn này
 
 Cần quyền root (hoặc thuộc nhóm 'input' và có quyền ghi /dev/uinput).
-Ctrl+Shift: bật/tắt tiếng Việt. Ctrl+C: thoát.
+Phím tắt mặc định: Ctrl+Shift (bấm rồi thả). Ctrl+C: thoát.
 Gõ chữ có dấu dùng X11 (XTest); trên Wayland thuần sẽ dùng Ctrl+Shift+U của IBus.";
 
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cfg_path = Config::default_path();
     let mut cfg = Config::load(&cfg_path);
-    for a in &args {
-        match a.as_str() {
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
             "--help" | "-h" => {
                 println!("{HELP}");
                 return;
             }
             "--telex" => cfg.method = InputMethod::Telex,
             "--vni" => cfg.method = InputMethod::Vni,
+            "--hotkey" => {
+                i += 1;
+                match args.get(i).and_then(|s| Hotkey::parse(s)) {
+                    Some(h) => cfg.hotkey = h,
+                    None => eprintln!("Phím tắt không hợp lệ (vd: ctrl+shift, alt+z, f9)."),
+                }
+            }
             other => eprintln!("Bỏ qua tuỳ chọn không rõ: {other}"),
         }
+        i += 1;
     }
     let _ = cfg.save(&cfg_path);
 
@@ -507,21 +538,21 @@ pub fn run() {
 
     let opts = cfg.options();
     println!(
-        "MeowVKey đang chạy ({} bàn phím, {}, {}). Ctrl+Shift để bật/tắt, Ctrl+C để thoát.",
+        "MeowVKey đang chạy ({} bàn phím, {}, {}). {} để bật/tắt, Ctrl+C để thoát.",
         grabbed,
         if cfg.enabled { "Tiếng Việt" } else { "English" },
-        if cfg.method == InputMethod::Vni { "VNI" } else { "Telex" }
+        if cfg.method == InputMethod::Vni { "VNI" } else { "Telex" },
+        cfg.hotkey.label()
     );
+    let hotkey = cfg.hotkey;
     let mut st = State {
         cfg,
         cfg_path,
         engine: Engine::new(opts),
-        hotkey: ToggleHotkey::default(),
+        hk: HotkeyMatcher::new(hotkey),
         ui,
         x,
-        shift: [false; 2],
-        ctrl: [false; 2],
-        alt_meta: [false; 4],
+        held: [false; 8],
         caps: false,
         swallowed: Vec::new(),
     };

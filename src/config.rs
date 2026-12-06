@@ -2,6 +2,7 @@
 //! hoặc ở ~/.config/meow-vkey/config.ini (macOS, Linux).
 
 use crate::engine::{InputMethod, Options};
+use crate::hotkey::Hotkey;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,6 +14,8 @@ pub struct Config {
     pub game_mode: bool,
     pub run_as_admin: bool,
     pub autostart: bool,
+    /// Phím tắt bật/tắt tiếng Việt.
+    pub hotkey: Hotkey,
 }
 
 impl Default for Config {
@@ -25,6 +28,7 @@ impl Default for Config {
             game_mode: false,
             run_as_admin: false,
             autostart: false,
+            hotkey: Hotkey::default(),
         }
     }
 }
@@ -65,6 +69,7 @@ impl Config {
                 "game_mode" => c.game_mode = b,
                 "run_as_admin" => c.run_as_admin = b,
                 "autostart" => c.autostart = b,
+                "hotkey" => c.hotkey = Hotkey::parse(&v).unwrap_or_default(),
                 _ => {}
             }
         }
@@ -73,14 +78,15 @@ impl Config {
 
     pub fn to_text(&self) -> String {
         format!(
-            "# MeowVKey\nenabled = {}\nmethod = {}\nspell_check = {}\nmodern_tone = {}\ngame_mode = {}\nrun_as_admin = {}\nautostart = {}\n",
+            "# MeowVKey\nenabled = {}\nmethod = {}\nspell_check = {}\nmodern_tone = {}\ngame_mode = {}\nrun_as_admin = {}\nautostart = {}\nhotkey = {}\n",
             self.enabled,
             if self.method == InputMethod::Vni { "vni" } else { "telex" },
             self.spell_check,
             self.modern_tone,
             self.game_mode,
             self.run_as_admin,
-            self.autostart
+            self.autostart,
+            self.hotkey.to_config()
         )
     }
 
@@ -102,7 +108,13 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let c = Config { method: InputMethod::Vni, run_as_admin: true, game_mode: true, ..Config::default() };
+        let c = Config {
+            method: InputMethod::Vni,
+            run_as_admin: true,
+            game_mode: true,
+            hotkey: Hotkey::parse("alt+z").unwrap(),
+            ..Config::default()
+        };
         assert_eq!(Config::parse(&c.to_text()), c);
     }
 }

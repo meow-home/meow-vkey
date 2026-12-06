@@ -18,7 +18,7 @@ use vkey::canvas::Canvas;
 use vkey::config::Config;
 use vkey::engine::{Action, Engine, InputMethod};
 use vkey::logo::draw_tray_icon;
-use vkey::ToggleHotkey;
+use vkey::hotkey::{Hotkey, HotkeyMatcher, HotkeyRecorder, Key, Mod, Recorded};
 
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -38,6 +38,7 @@ const WM_SHOW_SETTINGS: u32 = WM_APP + 2;
 const WM_ELEVATE_RESULT: u32 = WM_APP + 3;
 const WM_AUTOSTART_RESULT: u32 = WM_APP + 4;
 const WM_TOGGLE: u32 = WM_APP + 5;
+const WM_HOTKEY_RECORDED: u32 = WM_APP + 6;
 
 const MAIN_CLASS: &str = "MeowVKeyMain";
 const TASK_NAME: &str = "MeowVKey";
@@ -63,7 +64,10 @@ pub(crate) struct App {
     pub elevated: bool,
     settings_hwnd: HWND,
     tray_icon: HICON,
-    hotkey: ToggleHotkey,
+    hk: HotkeyMatcher,
+    /// Đang ghi phím tắt mới (bấm vào dòng "Phím tắt" trong cài đặt).
+    pub recording: Option<HotkeyRecorder>,
+    recorded: Option<Hotkey>,
     /// Số phím MeowVKey đã gửi mà chưa đi qua hook. Khi còn phím chờ, phím mới
     /// của người dùng phải xếp hàng sau, nếu không chữ sẽ bị đảo thứ tự khi gõ nhanh.
     pending: usize,
@@ -93,6 +97,7 @@ pub(crate) enum Cmd {
     Admin,
     Autostart,
     Settings,
+    RecordHotkey,
     Exit,
 }
 
@@ -127,6 +132,11 @@ pub(crate) fn exec(cmd: Cmd) {
                 side = Side::Autostart(a.cfg.autostart, a.cfg.run_as_admin && a.elevated);
             }
             Cmd::Settings => return Side::Settings,
+            Cmd::RecordHotkey => {
+                a.recording = if a.recording.is_some() { None } else { Some(HotkeyRecorder::default()) };
+                a.refresh();
+                return Side::None;
+            }
             Cmd::Exit => return Side::Exit,
         }
         a.engine.set_options(a.cfg.options());
@@ -214,12 +224,47 @@ impl App {
         self.pending_at = std::time::Instant::now();
     }
 
+    /// Đang ghi phím tắt mới: nuốt mọi phím cho tới khi có tổ hợp hợp lệ hoặc Esc.
+    fn record_key(&mut self, vk: u16, down: bool) -> bool {
+        let Some(rec) = self.recording.as_mut() else { return false };
+        let r = match mod_of(vk) {
+            Some(m) => rec.modifier(m, down),
+            None if down => rec.key(key_of(vk), vk == VK_ESCAPE),
+            None => Recorded::Pending,
+        };
+        match r {
+            Recorded::Pending => {}
+            Recorded::Done(h) => {
+                self.recording = None;
+                self.recorded = Some(h);
+                unsafe { PostMessageW(main_hwnd(), WM_HOTKEY_RECORDED, 0, 0) };
+            }
+            Recorded::Cancel => {
+                self.recording = None;
+                unsafe { PostMessageW(main_hwnd(), WM_HOTKEY_RECORDED, 0, 0) };
+            }
+        }
+        true
+    }
+
+    /// Bấm phím tắt có Alt/Win rồi nuốt phím đó: gửi thêm một phím "câm" để khi nhả
+    /// Alt không mở thanh menu, nhả Win không mở Start.
+    fn mask_alt_win(&mut self) {
+        let m = self.hk.mods();
+        if m.alt || m.meta {
+            let v = [key_input(0xE8, 0, 0), key_input(0xE8, 0, KEYEVENTF_KEYUP)];
+            unsafe { SendInput(2, v.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+            self.sent(2);
+        }
+    }
+
     /// Xử lý một phím từ hook. Trả về true nếu nuốt phím gốc.
     fn on_key(&mut self, vk: u16, down: bool) -> bool {
-        let is_ctrl = matches!(vk, VK_CONTROL | VK_LCONTROL | VK_RCONTROL);
-        let is_shift = matches!(vk, VK_SHIFT | VK_LSHIFT | VK_RSHIFT);
-        if is_ctrl || is_shift {
-            if self.hotkey.modifier(is_ctrl, down) {
+        if self.recording.is_some() {
+            return self.record_key(vk, down);
+        }
+        if let Some(m) = mod_of(vk) {
+            if self.hk.modifier(m, down) {
                 unsafe { PostMessageW(main_hwnd(), WM_TOGGLE, 0, 0) };
             }
             return false;
@@ -231,7 +276,13 @@ impl App {
             }
             return false;
         }
-        self.hotkey.other_key();
+        if self.hk.key(key_of(vk)) {
+            // Đúng phím tắt kiểu Alt+Z: nuốt phím, bật/tắt tiếng Việt.
+            self.mask_alt_win();
+            self.swallow_up.push(vk);
+            unsafe { PostMessageW(main_hwnd(), WM_TOGGLE, 0, 0) };
+            return true;
+        }
         // Phím gửi đi bị chặn (ví dụ UIPI) thì không bao giờ quay lại hook: đừng chờ mãi.
         if self.pending_at.elapsed() > std::time::Duration::from_millis(300) {
             self.pending = 0;
@@ -293,6 +344,27 @@ impl App {
                 true
             }
         }
+    }
+}
+
+fn mod_of(vk: u16) -> Option<Mod> {
+    match vk {
+        VK_CONTROL | VK_LCONTROL | VK_RCONTROL => Some(Mod::Ctrl),
+        VK_SHIFT | VK_LSHIFT | VK_RSHIFT => Some(Mod::Shift),
+        VK_MENU | VK_LMENU | VK_RMENU => Some(Mod::Alt),
+        VK_LWIN | VK_RWIN => Some(Mod::Meta),
+        _ => None,
+    }
+}
+
+fn key_of(vk: u16) -> Option<Key> {
+    match vk {
+        0x41..=0x5A => Some(Key::Char((b'a' + (vk - 0x41) as u8) as char)),
+        0x30..=0x39 => Some(Key::Char((b'0' + (vk - 0x30) as u8) as char)),
+        VK_SPACE => Some(Key::Space),
+        VK_OEM_3 => Some(Key::Grave),
+        VK_F1..=VK_F12 => Some(Key::F((vk - VK_F1 + 1) as u8)),
+        _ => None,
     }
 }
 
@@ -557,7 +629,7 @@ fn show_menu(hwnd: HWND) {
         let sep = || {
             AppendMenuW(m, MF_SEPARATOR, 0, null());
         };
-        add(ID_TOGGLE, "Gõ tiếng Việt\tCtrl+Shift", cfg.enabled);
+        add(ID_TOGGLE, &format!("Gõ tiếng Việt\t{}", cfg.hotkey.label()), cfg.enabled);
         sep();
         add(ID_TELEX, "Telex", cfg.method == InputMethod::Telex);
         add(ID_VNI, "VNI", cfg.method == InputMethod::Vni);
@@ -607,6 +679,17 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_TOGGLE => {
             exec(Cmd::ToggleVi);
+            0
+        }
+        WM_HOTKEY_RECORDED => {
+            with_app(|a| {
+                if let Some(h) = a.recorded.take() {
+                    a.cfg.hotkey = h;
+                    a.hk = HotkeyMatcher::new(h);
+                    let _ = a.cfg.save(&a.cfg_path);
+                }
+                a.refresh();
+            });
             0
         }
         WM_SHOW_SETTINGS => {
@@ -707,6 +790,7 @@ pub fn run() {
         ChangeWindowMessageFilterEx(hwnd, WM_SHOW_SETTINGS, MSGFLT_ALLOW, null_mut());
 
         let opts = cfg.options();
+        let hotkey = cfg.hotkey;
         let autostart = cfg.autostart;
         let admin_mode = cfg.run_as_admin;
         APP.with(|a| {
@@ -717,7 +801,9 @@ pub fn run() {
                 elevated,
                 settings_hwnd: null_mut(),
                 tray_icon: null_mut(),
-                hotkey: ToggleHotkey::default(),
+                hk: HotkeyMatcher::new(hotkey),
+                recording: None,
+                recorded: None,
                 pending: 0,
                 pending_at: std::time::Instant::now(),
                 swallow_up: Vec::new(),

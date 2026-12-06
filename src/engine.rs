@@ -465,16 +465,20 @@ fn to_raw(out: &[char], method: InputMethod) -> Vec<char> {
 }
 
 const MAX_WORD: usize = 32;
+const MAX_HISTORY: usize = 16;
 
 pub struct Engine {
     opts: Options,
     raw: Vec<char>,
     out: Vec<char>,
+    /// Các từ vừa gõ, mỗi mục ứng với một ký tự ngăn cách (dấu cách, dấu câu) đã gõ
+    /// sau nó. Xoá lùi qua ký tự ngăn cách thì lấy lại từ trước để gõ dấu tiếp.
+    history: Vec<(Vec<char>, Vec<char>)>, // (chữ hiển thị, phím gốc)
 }
 
 impl Engine {
     pub fn new(opts: Options) -> Self {
-        Engine { opts, raw: Vec::new(), out: Vec::new() }
+        Engine { opts, raw: Vec::new(), out: Vec::new(), history: Vec::new() }
     }
 
     pub fn options(&self) -> &Options {
@@ -486,19 +490,32 @@ impl Engine {
         self.reset();
     }
 
-    /// Kết thúc từ hiện tại (gặp dấu cách, click chuột, đổi cửa sổ...).
+    /// Quên hết từ đang gõ (click chuột, phím mũi tên, đổi cửa sổ...): con trỏ
+    /// có thể đã sang chỗ khác nên không còn biết chữ quanh nó.
     pub fn reset(&mut self) {
         self.raw.clear();
         self.out.clear();
+        self.history.clear();
     }
 
     /// Xử lý một ký tự gõ vào. Ký tự không phải chữ/số sẽ kết thúc từ.
     pub fn process(&mut self, c: char) -> Action {
         let word_char = c.is_ascii_alphabetic()
             || (self.opts.method == InputMethod::Vni && c.is_ascii_digit() && !self.raw.is_empty());
-        if !word_char || self.raw.len() >= MAX_WORD {
-            let act = self.end_word(c);
+        if self.raw.len() >= MAX_WORD || c.is_control() {
             self.reset();
+            return Action::Pass;
+        }
+        if !word_char {
+            let act = self.end_word(c);
+            // Nhớ chữ đang hiện trên màn hình (có thể đã được khôi phục về phím gốc).
+            let shown = if matches!(act, Action::Replace { .. }) { self.raw.clone() } else { self.out.clone() };
+            self.history.push((shown, std::mem::take(&mut self.raw)));
+            if self.history.len() > MAX_HISTORY {
+                self.history.remove(0);
+            }
+            self.raw.clear();
+            self.out.clear();
             return act;
         }
         self.raw.push(c);
@@ -535,7 +552,14 @@ impl Engine {
     /// Người dùng bấm xoá lùi (phím vẫn được gửi đi bình thường).
     pub fn backspace(&mut self) {
         if self.out.pop().is_none() {
-            self.reset();
+            // Xoá ký tự ngăn cách: quay về từ phía trước, gõ dấu tiếp được.
+            match self.history.pop() {
+                Some((word, raw)) => {
+                    self.raw = raw;
+                    self.out = word;
+                }
+                None => self.reset(),
+            }
             return;
         }
         self.raw = to_raw(&self.out, self.opts.method);
@@ -696,5 +720,33 @@ mod tests {
         e.reset();
         // xoá chữ có dấu rồi gõ lại dấu khác
         assert_eq!(type_str(&mut e, "tos<oo"), "tô");
+    }
+
+    #[test]
+    fn backspace_into_previous_word() {
+        // gõ xong từ + dấu cách, xoá lùi về rồi bỏ dấu tiếp
+        let mut e = Engine::new(Options::default());
+        assert_eq!(type_str(&mut e, "vieet <j"), "việt");
+        e.reset();
+        assert_eq!(type_str(&mut e, "xin chao <f"), "xin chào");
+        e.reset();
+        // lùi qua 2 từ
+        assert_eq!(type_str(&mut e, "tieng viet <<<<<<s"), "tiéng");
+        e.reset();
+        // lùi về từ trước, xoá bớt chữ rồi gõ tiếp
+        assert_eq!(type_str(&mut e, "Tieng Vie <<eeng"), "Tieng Viêng");
+        e.reset();
+        assert_eq!(type_str(&mut e, "dduowc <j moi"), "được moi");
+        e.reset();
+        // nhiều dấu cách: xoá 1 dấu cách chưa về tới từ
+        assert_eq!(type_str(&mut e, "ca  <f"), "ca f");
+        e.reset();
+        // từ tiếng Anh đã được khôi phục vẫn giữ nguyên khi lùi về
+        assert_eq!(type_str(&mut e, "office <s "), "offices ");
+        e.reset();
+        // reset (click chuột, mũi tên) thì quên từ cũ
+        type_str(&mut e, "viet ");
+        e.reset();
+        assert_eq!(type_str(&mut e, "<j"), "j");
     }
 }

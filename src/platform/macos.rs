@@ -10,7 +10,7 @@ use std::ptr::{null, null_mut};
 
 use vkey::config::Config;
 use vkey::engine::{Action, Engine};
-use vkey::ToggleHotkey;
+use vkey::hotkey::{Hotkey, HotkeyMatcher, Key, Mod};
 
 type CFTypeRef = *const c_void;
 type CGEventRef = *mut c_void;
@@ -90,10 +90,9 @@ struct State {
     cfg: Config,
     cfg_path: PathBuf,
     engine: Engine,
-    hotkey: ToggleHotkey,
+    hk: HotkeyMatcher,
     tap: CFMachPortRef,
-    ctrl: bool,
-    shift: bool,
+    mods: [bool; 4],
 }
 
 thread_local! {
@@ -123,23 +122,25 @@ impl State {
             }
             EV_FLAGS_CHANGED => {
                 let f = CGEventGetFlags(ev);
-                let (ctrl, shift) = (f & FLAG_CONTROL != 0, f & FLAG_SHIFT != 0);
+                let now = [f & FLAG_CONTROL != 0, f & FLAG_SHIFT != 0, f & FLAG_ALT != 0, f & FLAG_COMMAND != 0];
                 let mut toggle = false;
-                if ctrl != self.ctrl {
-                    toggle |= self.hotkey.modifier(true, ctrl);
+                for (i, m) in [Mod::Ctrl, Mod::Shift, Mod::Alt, Mod::Meta].into_iter().enumerate() {
+                    if now[i] != self.mods[i] {
+                        toggle |= self.hk.modifier(m, now[i]);
+                    }
                 }
-                if shift != self.shift {
-                    toggle |= self.hotkey.modifier(false, shift);
-                }
-                self.ctrl = ctrl;
-                self.shift = shift;
+                self.mods = now;
                 if toggle {
                     self.toggle();
                 }
                 false
             }
             EV_KEY_DOWN => {
-                self.hotkey.other_key();
+                let code = CGEventGetIntegerValueField(ev, FIELD_KEYCODE);
+                if self.hk.key(mac_key(code)) {
+                    self.toggle();
+                    return true;
+                }
                 if !self.cfg.enabled {
                     return false;
                 }
@@ -148,7 +149,7 @@ impl State {
                     self.engine.reset();
                     return false;
                 }
-                if CGEventGetIntegerValueField(ev, FIELD_KEYCODE) == KEY_DELETE {
+                if code == KEY_DELETE {
                     self.engine.backspace();
                     return false;
                 }
@@ -170,6 +171,26 @@ impl State {
             }
             _ => false,
         }
+    }
+}
+
+/// Mã phím (bàn phím ANSI) → phím dùng cho phím tắt.
+fn mac_key(code: i64) -> Option<Key> {
+    const LETTERS: [(i64, char); 36] = [
+        (0, 'a'), (11, 'b'), (8, 'c'), (2, 'd'), (14, 'e'), (3, 'f'), (5, 'g'), (4, 'h'), (34, 'i'),
+        (38, 'j'), (40, 'k'), (37, 'l'), (46, 'm'), (45, 'n'), (31, 'o'), (35, 'p'), (12, 'q'), (15, 'r'),
+        (1, 's'), (17, 't'), (32, 'u'), (9, 'v'), (13, 'w'), (7, 'x'), (16, 'y'), (6, 'z'),
+        (29, '0'), (18, '1'), (19, '2'), (20, '3'), (21, '4'), (23, '5'), (22, '6'), (26, '7'), (28, '8'), (25, '9'),
+    ];
+    const FKEYS: [i64; 12] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111];
+    match code {
+        49 => Some(Key::Space),
+        50 => Some(Key::Grave),
+        _ => LETTERS
+            .iter()
+            .find(|(c, _)| *c == code)
+            .map(|&(_, ch)| Key::Char(ch))
+            .or_else(|| FKEYS.iter().position(|&c| c == code).map(|i| Key::F(i as u8 + 1))),
     }
 }
 
@@ -280,9 +301,10 @@ const HELP: &str = "MeowVKey - bộ gõ tiếng Việt cho macOS
 Cách dùng: meow-vkey [tuỳ chọn]
   --telex | --vni         chọn kiểu gõ (lưu vào cấu hình)
   --autostart on|off      tự chạy khi đăng nhập (LaunchAgent)
+  --hotkey <tổ hợp>       phím tắt bật/tắt, vd: ctrl+shift, alt+z, cmd+space, f9
   --help                  hiện hướng dẫn này
 
-Ctrl+Shift: bật/tắt tiếng Việt.
+Phím tắt mặc định: Ctrl+Shift (bấm rồi thả).
 Cấu hình: ~/.config/meow-vkey/config.ini";
 
 pub fn run() {
@@ -298,6 +320,13 @@ pub fn run() {
             }
             "--telex" => cfg.method = vkey::engine::InputMethod::Telex,
             "--vni" => cfg.method = vkey::engine::InputMethod::Vni,
+            "--hotkey" => {
+                i += 1;
+                match args.get(i).and_then(|s| Hotkey::parse(s)) {
+                    Some(h) => cfg.hotkey = h,
+                    None => eprintln!("Phím tắt không hợp lệ (vd: ctrl+shift, alt+z, f9)."),
+                }
+            }
             "--autostart" => {
                 i += 1;
                 let on = args.get(i).map(|s| s == "on").unwrap_or(true);
@@ -333,19 +362,20 @@ pub fn run() {
         }
         let opts = cfg.options();
         println!(
-            "MeowVKey đang chạy ({}, {}). Ctrl+Shift để bật/tắt, Ctrl+C để thoát.",
+            "MeowVKey đang chạy ({}, {}). {} để bật/tắt, Ctrl+C để thoát.",
             if cfg.enabled { "Tiếng Việt" } else { "English" },
-            if cfg.method == vkey::engine::InputMethod::Vni { "VNI" } else { "Telex" }
+            if cfg.method == vkey::engine::InputMethod::Vni { "VNI" } else { "Telex" },
+            cfg.hotkey.label()
         );
+        let hotkey = cfg.hotkey;
         STATE.with(|s| {
             *s.borrow_mut() = Some(State {
                 cfg,
                 cfg_path,
                 engine: Engine::new(opts),
-                hotkey: ToggleHotkey::default(),
+                hk: HotkeyMatcher::new(hotkey),
                 tap,
-                ctrl: false,
-                shift: false,
+                mods: [false; 4],
             })
         });
         let source = CFMachPortCreateRunLoopSource(null(), tap, 0);

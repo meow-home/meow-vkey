@@ -54,7 +54,7 @@ fn text(r: R, s: &str, size: f32, bold: bool, color: u32) -> Op {
 }
 
 /// Dựng giao diện (đơn vị DIP, 96 dpi).
-fn build(cfg: &Config, elevated: bool) -> Ui {
+fn build(cfg: &Config, elevated: bool, recording: bool) -> Ui {
     let mut ops = Vec::new();
     let mut hits = Vec::new();
     let inner = W - PAD * 2.0;
@@ -76,7 +76,7 @@ fn build(cfg: &Config, elevated: bool) -> Ui {
     ops.push(Op::RRect(big, 12.0, if vi { BLUE_BG } else { NEUTRAL }));
     ops.push(Op::Logo(28.0, 86.0, 44.0, LogoStyle { vietnamese: vi, admin: false, tile: false, bold: false }));
     ops.push(text((84.0, 86.0, inner - 80.0, 22.0), if vi { "Đang gõ tiếng Việt" } else { "Đang gõ English" }, 15.0, true, if vi { BLUE_TEXT } else { TEXT }));
-    ops.push(text((84.0, 108.0, inner - 80.0, 18.0), "Bấm vào đây hoặc Ctrl+Shift để đổi", 12.0, false, if vi { BLUE_SUB } else { TEXT2 }));
+    ops.push(text((84.0, 108.0, inner - 80.0, 18.0), &format!("Bấm vào đây hoặc {} để đổi", cfg.hotkey.label()), 12.0, false, if vi { BLUE_SUB } else { TEXT2 }));
     hits.push((big, Hit::Big));
 
     // Telex / VNI
@@ -109,6 +109,24 @@ fn build(cfg: &Config, elevated: bool) -> Ui {
         ("\u{E7E8}", "Khởi động cùng Windows", None, cfg.autostart, Cmd::Autostart),
     ];
     let mut y = 220.0;
+
+    // Phím tắt đổi ngôn ngữ: bấm vào để ghi tổ hợp mới
+    {
+        let h = 58.0;
+        let pw = 128.0;
+        ops.push(Op::RRect((PAD, y, inner, 1.0), 0.0, 0xECEBE6));
+        ops.push(Op::Text { r: (PAD, y, 22.0, h), s: "\u{E765}".into(), size: 15.0, bold: false, color: TEXT2, center: true, icon: true });
+        ops.push(text((PAD + 32.0, y + 9.0, inner - pw - 40.0, 22.0), "Phím tắt đổi ngôn ngữ", 14.0, false, TEXT));
+        let sub = if recording { "Nhấn tổ hợp mới, Esc để huỷ" } else { "Bấm để đổi" };
+        ops.push(text((PAD + 32.0, y + 31.0, inner - pw - 40.0, 18.0), sub, 12.0, false, if recording { BLUE_SUB } else { TEXT2 }));
+        let pill = (W - PAD - pw, y + h / 2.0 - 14.0, pw, 28.0);
+        ops.push(Op::RRect(pill, 14.0, if recording { BLUE_BG } else { NEUTRAL }));
+        let label = if recording { "Nhấn phím…".to_string() } else { cfg.hotkey.label() };
+        ops.push(Op::Text { r: pill, s: label, size: 12.0, bold: true, color: if recording { BLUE_TEXT } else { TEXT }, center: true, icon: false });
+        hits.push(((PAD, y, inner, h), Hit::Row(Cmd::RecordHotkey)));
+        y += h;
+    }
+
     for (icon, title, sub, on, cmd) in rows {
         let h = if sub.is_some() { 58.0 } else { 46.0 };
         ops.push(Op::RRect((PAD, y, inner, 1.0), 0.0, 0xECEBE6));
@@ -134,8 +152,8 @@ fn colorref(c: u32) -> u32 {
     ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)
 }
 
-fn state() -> Option<(Config, bool)> {
-    with_app(|a| (a.cfg.clone(), a.elevated))
+fn state() -> Option<(Config, bool, bool)> {
+    with_app(|a| (a.cfg.clone(), a.elevated, a.recording.is_some()))
 }
 
 unsafe fn paint(hwnd: HWND) {
@@ -145,11 +163,11 @@ unsafe fn paint(hwnd: HWND) {
     GetClientRect(hwnd, &mut rc);
     let (w, h) = (rc.right.max(1), rc.bottom.max(1));
     let s = GetDpiForWindow(hwnd) as f32 / 96.0;
-    let Some((cfg, elevated)) = state() else {
+    let Some((cfg, elevated, recording)) = state() else {
         EndPaint(hwnd, &ps);
         return;
     };
-    let ui = build(&cfg, elevated);
+    let ui = build(&cfg, elevated, recording);
 
     // 1) Hình khối: vẽ bằng canvas (khử răng cưa)
     let mut cv = Canvas::new(w as usize, h as usize);
@@ -227,8 +245,8 @@ unsafe fn paint(hwnd: HWND) {
 unsafe fn hit_at(hwnd: HWND, x: i32, y: i32) -> Option<Hit> {
     let s = GetDpiForWindow(hwnd) as f32 / 96.0;
     let (x, y) = (x as f32 / s, y as f32 / s);
-    let (cfg, elevated) = state()?;
-    build(&cfg, elevated)
+    let (cfg, elevated, recording) = state()?;
+    build(&cfg, elevated, recording)
         .hits
         .into_iter()
         .find(|((rx, ry, rw, rh), _)| x >= *rx && x < rx + rw && y >= *ry && y < ry + rh)
@@ -304,11 +322,11 @@ pub fn show() {
             };
             RegisterClassW(&wc);
         });
-        let Some((cfg, elevated)) = state() else { return };
+        let Some((cfg, elevated, recording)) = state() else { return };
         let dpi = GetDpiForSystem();
         let s = dpi as f32 / 96.0;
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let mut r = RECT { left: 0, top: 0, right: (W * s).round() as i32, bottom: (build(&cfg, elevated).height * s).round() as i32 };
+        let mut r = RECT { left: 0, top: 0, right: (W * s).round() as i32, bottom: (build(&cfg, elevated, recording).height * s).round() as i32 };
         AdjustWindowRectExForDpi(&mut r, style, 0, 0, dpi);
         let (ww, wh) = (r.right - r.left, r.bottom - r.top);
         // Đặt ở góc dưới phải, cạnh khay hệ thống.

@@ -5,22 +5,26 @@ Bộ gõ tiếng Việt nhỏ gọn cho **Windows, macOS và Linux**, viết b�
 - Kiểu gõ **Telex** và **VNI**, bảng mã **Unicode dựng sẵn**
 - **Kiểm tra chính tả**: gõ tiếng Anh không bị biến thành tiếng Việt (`with`, `text`, `office`...)
 - Bỏ dấu kiểu cũ (`hòa`, `thủy`) hoặc kiểu mới (`hoà`, `thuỷ`)
-- **Ctrl+Shift** để bật/tắt tiếng Việt
+- Bỏ dấu cuối từ cũng được: `suawr` → `sửa`, `tuongwr` → `tưởng`
+- Gõ xong một từ, xoá lùi về là **sửa dấu tiếp được** (`viet` ⎵ ⌫ `j` → `việt`)
+- **Phím tắt bật/tắt tự chọn**, mặc định **Ctrl+Shift** (vd: `Alt+Z`, `Ctrl+Space`, `F9`)
 - **Portable**: một file chạy duy nhất, không cần cài đặt, không cần .NET
 - **Chạy quyền Admin để gõ được trong game** (Windows)
 
 ## Windows
 
-Tải `meow-vkey.exe`, chạy là xong. Icon đầu mèo nằm dưới khay hệ thống:
+Tải `meow-vkey.exe`, chạy là xong. Icon nằm dưới khay hệ thống:
 
 | Icon | Ý nghĩa |
 | --- | --- |
-| Đầu mèo đen, chữ **V** xanh | Đang gõ tiếng Việt |
-| Đầu mèo xám, chữ **E** | Đang gõ tiếng Anh |
-| Thêm huy hiệu cam ✓ | Đang chạy quyền Admin |
+| Ô xanh, chữ **V** | Đang gõ tiếng Việt |
+| Ô xám, chữ **E** | Đang gõ tiếng Anh |
+| Thêm chấm cam | Đang chạy quyền Admin |
 
 - **Bấm trái** vào icon: bật/tắt tiếng Việt
 - **Bấm phải**: menu (Telex/VNI, chính tả, chế độ game, quyền Admin, khởi động cùng Windows, bảng cài đặt)
+- **Đổi phím tắt**: mở bảng cài đặt, bấm dòng **"Phím tắt đổi ngôn ngữ"**, nhấn tổ hợp mới
+  (chỉ phím bổ trợ như `Ctrl+Shift`, hoặc bổ trợ + phím như `Alt+Z`; `Esc` để huỷ)
 - Cấu hình lưu ở `meow-vkey.ini` cạnh file exe
 
 ### Vì sao phải chạy quyền Admin để gõ trong game?
@@ -43,16 +47,18 @@ Bật **"Luôn chạy quyền Admin"** thì:
 ./meow-vkey            # lần đầu sẽ hỏi quyền Trợ năng (Accessibility)
 ./meow-vkey --vni      # đổi sang VNI
 ./meow-vkey --autostart on
+./meow-vkey --hotkey alt+z   # đổi phím tắt bật/tắt
 ```
 
 macOS không cần "quyền Admin": cấp quyền **Accessibility** một lần
 (System Settings › Privacy & Security › Accessibility) là gõ được mọi nơi, kể cả game.
-Bật/tắt bằng **Ctrl+Shift**, có thông báo góc màn hình.
+Bật/tắt bằng phím tắt (mặc định **Ctrl+Shift**, đổi bằng `--hotkey`), có thông báo góc màn hình.
 
 ## Linux
 
 ```bash
 sudo -E ./meow-vkey
+sudo -E ./meow-vkey --hotkey ctrl+space   # đổi phím tắt bật/tắt
 ```
 
 MeowVKey đọc bàn phím trực tiếp từ `/dev/input` và gửi phím qua bàn phím ảo `uinput`,
