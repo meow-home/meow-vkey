@@ -17,16 +17,23 @@ fn main() {
         ("with office nguoiwf nuwowcs text meow ", "with office người nước text meow "),
         ("xin chaof cacs banj, ddaay laf MeowVKey ", "xin chào các bạn, đây là MeowVKey "),
         ("suawr suawx muaw trangw tuongwr ", "sửa sữa mưa trăng tưởng "),
+        // Bấm chiêu trong game: chữ có thể bị đổi, nhưng ở chế độ game phải nhận đủ phím.
+        ("qwer wwe rrw ", "qwer wwe rrw "),
     ];
     unsafe {
         let class = wide("EDIT");
         let title = wide("MeowVKey typing test");
         let hwnd = CreateWindowExW(0, class.as_ptr(), title.as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE | ES_MULTILINE as u32, 200, 200, 700, 200, null_mut(), null_mut(), null_mut(), null());
+        // Đếm phím chữ ô nhập nhận được: ở chế độ game, game phải nhận đủ mọi phím đã bấm.
+        let letters = std::cell::Cell::new(0usize);
         let pump = |ms: u64| {
             let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
             let mut msg: MSG = std::mem::zeroed();
             while std::time::Instant::now() < end {
                 while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    if msg.message == WM_KEYDOWN && (0x41..=0x5A).contains(&msg.wParam) {
+                        letters.set(letters.get() + 1);
+                    }
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
@@ -40,6 +47,7 @@ fn main() {
         for (input, expected) in cases {
             SetWindowTextW(hwnd, wide("").as_ptr());
             pump(100);
+            letters.set(0);
             for ch in input.chars() {
                 if GetForegroundWindow() != hwnd {
                     eprintln!("Cửa sổ test không còn ở trên cùng, dừng để không gõ nhầm.");
@@ -76,7 +84,8 @@ fn main() {
             if !ok {
                 failed += 1;
             }
-            println!("{} {:?} -> {:?}", if ok { "OK  " } else { "FAIL" }, input, got);
+            let typed = input.chars().filter(|c| c.is_ascii_alphabetic()).count();
+            println!("{} {:?} -> {:?}  (phím chữ nhận được: {}/{})", if ok { "OK  " } else { "FAIL" }, input, got, letters.get(), typed);
         }
         DestroyWindow(hwnd);
         std::process::exit(failed);

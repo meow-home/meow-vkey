@@ -290,13 +290,7 @@ impl App {
         let swallow = self.handle_down(vk);
         if !swallow && self.pending > 0 {
             // Còn phím của MeowVKey đang chờ: gửi lại phím này phía sau chúng.
-            let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
-            let ext = if matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_INSERT | VK_DELETE) {
-                KEYEVENTF_EXTENDEDKEY
-            } else {
-                0
-            };
-            let v = [key_input(vk, scan, ext), key_input(vk, scan, ext | KEYEVENTF_KEYUP)];
+            let v = key_tap(vk, self.cfg.game_mode);
             unsafe { SendInput(2, v.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
             self.sent(2);
             self.swallow_up.push(vk);
@@ -338,8 +332,16 @@ impl App {
         };
         match self.engine.process(c) {
             Action::Pass => false,
+            Action::Replace { backspaces, text } if self.cfg.game_mode => {
+                // Chế độ game: game vẫn phải nhận phím gốc (Q/W/E/R ra chiêu). Gửi lại
+                // phím đó bằng scancode ở đầu cùng một loạt với phần sửa dấu, để thứ tự
+                // luôn đúng, rồi xoá chính nó và gõ chữ có dấu cho ô chat.
+                let n = send_replace_after(Some(vk), backspaces + 1, &text, true);
+                self.sent(n);
+                true
+            }
             Action::Replace { backspaces, text } => {
-                let n = send_replace(backspaces, &text, self.cfg.game_mode);
+                let n = send_replace_after(None, backspaces, &text, false);
                 self.sent(n);
                 true
             }
@@ -377,10 +379,30 @@ fn key_input(vk: u16, scan: u16, flags: u32) -> INPUT {
     }
 }
 
-/// Xoá `backspaces` ký tự rồi gõ `text` bằng SendInput. Trả về số sự kiện đã gửi.
-fn send_replace(backspaces: usize, text: &str, game: bool) -> usize {
+/// Bấm rồi nhả một phím. Chế độ game gửi bằng scancode vì nhiều game chỉ đọc scancode.
+fn key_tap(vk: u16, game: bool) -> [INPUT; 2] {
+    let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
+    let mut flags = if matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_INSERT | VK_DELETE) {
+        KEYEVENTF_EXTENDEDKEY
+    } else {
+        0
+    };
+    let mut wvk = vk;
+    if game {
+        flags |= KEYEVENTF_SCANCODE;
+        wvk = 0;
+    }
+    [key_input(wvk, scan, flags), key_input(wvk, scan, flags | KEYEVENTF_KEYUP)]
+}
+
+/// (Gửi phím `lead` nếu có,) xoá `backspaces` ký tự rồi gõ `text` bằng SendInput.
+/// Trả về số sự kiện đã gửi.
+fn send_replace_after(lead: Option<u16>, backspaces: usize, text: &str, game: bool) -> usize {
     let scan = unsafe { MapVirtualKeyW(VK_BACK as u32, MAPVK_VK_TO_VSC) } as u16;
-    let mut v = Vec::with_capacity(backspaces * 2 + text.len() * 2);
+    let mut v = Vec::with_capacity(2 + backspaces * 2 + text.len() * 2);
+    if let Some(vk) = lead {
+        v.extend(key_tap(vk, game));
+    }
     for _ in 0..backspaces {
         if game {
             // Game thường đọc scancode thay vì mã phím ảo.
