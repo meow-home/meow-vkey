@@ -36,8 +36,8 @@ cargo run --release --example typing_test          # cần MeowVKey đang chạy
 ## Phát hành bản mới
 
 Bản phát hành được build tự động bởi `.github/workflows/release.yml` khi **push tag
-`vX.Y.Z` lên origin**. Workflow kiểm tra tag khớp version trong `Cargo.toml`, build 4 bản
-(Windows x64, macOS arm64/x64, Linux x64) rồi tạo GitHub Release kèm file và `SHA256SUMS.txt`.
+`vX.Y.Z` lên origin**. Workflow kiểm tra tag khớp version trong `Cargo.toml`, build 2 bản
+(Windows x64, Linux x64; macOS tạm bỏ vì GitHub không cấp máy macOS cho repo này) rồi tạo GitHub Release kèm file và `SHA256SUMS.txt`.
 
 Quy trình (theo [SemVer](https://semver.org/lang/vi/): sửa lỗi tăng `Z`, thêm tính năng tăng `Y`):
 
