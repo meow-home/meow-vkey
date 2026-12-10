@@ -39,6 +39,14 @@ impl Mods {
             Mod::Meta => self.meta = v,
         }
     }
+    pub fn get(&self, m: Mod) -> bool {
+        match m {
+            Mod::Ctrl => self.ctrl,
+            Mod::Shift => self.shift,
+            Mod::Alt => self.alt,
+            Mod::Meta => self.meta,
+        }
+    }
     fn count(&self) -> usize {
         [self.ctrl, self.shift, self.alt, self.meta].iter().filter(|&&b| b).count()
     }
@@ -162,6 +170,15 @@ impl HotkeyMatcher {
         self.down
     }
 
+    /// Đồng bộ với trạng thái phím thật. Cần khi có lúc không nhận được sự kiện nhả phím,
+    /// ví dụ Win+L khoá màn hình: Win được nhả trên màn hình khoá nên không ai báo lại.
+    pub fn sync(&mut self, actual: Mods) {
+        if actual != self.down {
+            self.down = actual;
+            self.armed = false;
+        }
+    }
+
     /// Phím bổ trợ đổi trạng thái. true = phím tắt (kiểu chỉ phím bổ trợ) vừa kích hoạt.
     pub fn modifier(&mut self, m: Mod, down: bool) -> bool {
         self.down.set(m, down);
@@ -278,6 +295,19 @@ mod tests {
         assert!(!m.key(Some(Key::Char('x'))));
         m.modifier(Mod::Shift, true);
         assert!(!m.key(Some(Key::Char('z')))); // Alt+Shift+Z khác Alt+Z
+    }
+
+    #[test]
+    fn lost_key_up_after_lock() {
+        let mut m = HotkeyMatcher::new(Hotkey::default());
+        // Win+L: khoá màn hình, không bao giờ nhận được sự kiện nhả Win.
+        m.modifier(Mod::Meta, true);
+        assert!(!m.key(Some(Key::Char('l'))));
+        // Quay lại: thật ra không còn giữ phím nào.
+        m.sync(Mods::default());
+        assert!(!m.modifier(Mod::Ctrl, true));
+        assert!(!m.modifier(Mod::Shift, true));
+        assert!(m.modifier(Mod::Shift, false));
     }
 
     #[test]

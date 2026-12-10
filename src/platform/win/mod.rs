@@ -18,7 +18,7 @@ use vkey::canvas::Canvas;
 use vkey::config::Config;
 use vkey::engine::{Action, Engine, InputMethod};
 use vkey::logo::draw_tray_icon;
-use vkey::hotkey::{Hotkey, HotkeyMatcher, HotkeyRecorder, Key, Mod, Recorded};
+use vkey::hotkey::{Hotkey, HotkeyMatcher, HotkeyRecorder, Key, Mod, Mods, Recorded};
 
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -263,7 +263,13 @@ impl App {
         if self.recording.is_some() {
             return self.record_key(vk, down);
         }
+        // Phím nhả trên màn hình khoá (Win+L, Ctrl+Alt+Del) không báo về hook:
+        // luôn lấy lại trạng thái phím bổ trợ thật trước khi so phím tắt.
+        let mut actual = real_mods();
         if let Some(m) = mod_of(vk) {
+            // Phím đang xử lý chưa được cập nhật vào trạng thái thật: giữ giá trị cũ của nó.
+            actual.set(m, self.hk.mods().get(m));
+            self.hk.sync(actual);
             if self.hk.modifier(m, down) {
                 unsafe { PostMessageW(main_hwnd(), WM_TOGGLE, 0, 0) };
             }
@@ -276,6 +282,7 @@ impl App {
             }
             return false;
         }
+        self.hk.sync(actual);
         if self.hk.key(key_of(vk)) {
             // Đúng phím tắt kiểu Alt+Z: nuốt phím, bật/tắt tiếng Việt.
             self.mask_alt_win();
@@ -347,6 +354,12 @@ impl App {
             }
         }
     }
+}
+
+/// Phím bổ trợ đang thật sự được giữ, theo Windows.
+fn real_mods() -> Mods {
+    let pressed = |k: u16| unsafe { GetAsyncKeyState(k as i32) } < 0;
+    Mods { ctrl: pressed(VK_CONTROL), shift: pressed(VK_SHIFT), alt: pressed(VK_MENU), meta: pressed(VK_LWIN) || pressed(VK_RWIN) }
 }
 
 fn mod_of(vk: u16) -> Option<Mod> {
