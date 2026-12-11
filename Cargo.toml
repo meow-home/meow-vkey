@@ -1,6 +1,6 @@
 [package]
 name = "meow-vkey"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "MeowVKey - bộ gõ tiếng Việt đa nền tảng (Telex/VNI, Unicode), portable, hỗ trợ chạy quyền Admin để gõ trong game"
 
