@@ -43,7 +43,12 @@ Bật **"Luôn chạy quyền Admin"** thì:
 
 ## macOS
 
+Tải `meow-vkey-vX.Y.Z-macos-universal.tar.gz` (chạy được cả Apple Silicon lẫn Intel) ở trang
+Releases, giải nén rồi gỡ cờ cách ly của macOS (file chưa được Apple công chứng):
+
 ```bash
+tar -xzf meow-vkey-*-macos-universal.tar.gz
+xattr -c meow-vkey     # không có bước này macOS sẽ chặn vì "không xác định được nhà phát triển"
 ./meow-vkey            # lần đầu sẽ hỏi quyền Trợ năng (Accessibility)
 ./meow-vkey --vni      # đổi sang VNI
 ./meow-vkey --autostart on

@@ -75,11 +75,52 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  build-macos:
+    name: Build macos-universal
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      ASSET: meow-vkey-v${{ needs.check.outputs.version }}-macos-universal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - name: Test engine
+        run: cargo test --lib --locked
+      - name: Build (Apple Silicon + Intel)
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+      - name: Gộp thành một file chạy cho cả hai loại chip
+        run: |
+          mkdir -p out dist
+          lipo -create -output out/meow-vkey \
+            target/aarch64-apple-darwin/release/meow-vkey \
+            target/x86_64-apple-darwin/release/meow-vkey
+          # Ký ad-hoc: Apple Silicon không chạy file chưa ký.
+          codesign --force --sign - out/meow-vkey
+          lipo -info out/meow-vkey
+          ./out/meow-vkey --help
+          tar -czf "dist/$ASSET.tar.gz" -C out meow-vkey
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: Tạo GitHub Release
-    needs: [check, build]
+    needs: [check, build, build-macos]
+    # Bản macOS không bắt buộc: máy macOS của GitHub hay bị quá tải, không nhận job.
+    # Khi đó vẫn phát hành bản Windows + Linux.
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -87,6 +128,18 @@ jobs:
       - name: Checksum
         working-directory: dist
         run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Ghi chú phát hành từ CHANGELOG.md
+        run: |
+          # Lấy mục "## [X.Y.Z]" của bản này, dừng ở mục "## [" kế tiếp.
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md || true
+          if [ "${{ needs.build-macos.result }}" != "success" ]; then
+            printf '\n> Bản macOS chưa build được lần này (máy macOS của GitHub không nhận job).\n' >> notes.md
+          fi
+          cat notes.md
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,4 +147,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "MeowVKey $GITHUB_REF_NAME" \
-            --generate-notes
+            --notes-file notes.md

@@ -36,16 +36,19 @@ cargo run --release --example typing_test          # cần MeowVKey đang chạy
 ## Phát hành bản mới
 
 Bản phát hành được build tự động bởi `.github/workflows/release.yml` khi **push tag
-`vX.Y.Z` lên origin**. Workflow kiểm tra tag khớp version trong `Cargo.toml`, build 2 bản
-(Windows x64, Linux x64; macOS tạm bỏ vì GitHub không cấp máy macOS cho repo này) rồi tạo GitHub Release kèm file và `SHA256SUMS.txt`.
+`vX.Y.Z` lên origin**. Workflow kiểm tra tag khớp version trong `Cargo.toml`, build 3 bản
+(Windows x64, Linux x64, macOS universal) rồi tạo GitHub Release kèm file, `SHA256SUMS.txt` và ghi chú lấy từ
+mục tương ứng trong `CHANGELOG.md`. Bản macOS không bắt buộc: máy macOS của GitHub hay quá tải,
+không nhận job thì Release vẫn ra với Windows + Linux.
 
 Quy trình (theo [SemVer](https://semver.org/lang/vi/): sửa lỗi tăng `Z`, thêm tính năng tăng `Y`):
 
 1. **Nâng version trong source trước**, bằng một commit riêng:
    - Sửa `version = "X.Y.Z"` trong `Cargo.toml`.
+   - Thêm mục `## [X.Y.Z] - YYYY-MM-DD` ở đầu `CHANGELOG.md` (đây là ghi chú của Release).
    - Chạy `cargo check` để `Cargo.lock` cập nhật theo (workflow build với `--locked`, quên
      bước này là build lỗi).
-   - Commit cả hai file: `git commit -am "chore: bump version to X.Y.Z"`.
+   - Commit cả ba file: `git commit -am "chore: bump version to X.Y.Z"`.
 2. Push commit đó: `git push origin main`.
 3. Đánh tag có chú thích trên đúng commit đó rồi push tag:
    ```bash
