@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeowVKey — Bộ gõ tiếng Việt nhỏ gọn cho Windows, macOS, Linux</title>
+<meta name="description" content="MeowVKey: bộ gõ tiếng Việt Telex/VNI, Unicode dựng sẵn, viết bằng Rust. Một file chạy duy nhất, kiểm tra chính tả, gõ được trong game.">
+<meta property="og:title" content="MeowVKey — bộ gõ tiếng Việt nhỏ gọn">
+<meta property="og:description" content="Telex/VNI, kiểm tra chính tả, portable, gõ được trong game. Windows, macOS, Linux.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://meow-home.github.io/meow-vkey/">
+<meta name="theme-color" content="#1B1E23">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --ink: #1B1E23;
+    --ink-2: #3d4148;
+    --muted: #6b6a66;
+    --paper: #f6f5f1;
+    --tile: #ECECEC;
+    --line: #dcdad3;
+    --blue: #3B8BF5;
+    --blue-deep: #1f6fdc;
+    --orange: #F7941D;
+    --radius: 18px;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --sans: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    color: var(--ink);
+    background: var(--paper);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--blue-deep); }
+  code, kbd { font-family: var(--mono); font-size: .92em; }
+  kbd {
+    display: inline-block;
+    padding: .05em .45em;
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  /* Header */
+  header.top {
+    position: sticky; top: 0; z-index: 10;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  header.top .wrap { display: flex; align-items: center; gap: 16px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--ink); text-decoration: none; font-size: 1.05rem; }
+  .brand svg { width: 30px; height: 30px; }
+  nav { margin-left: auto; display: flex; gap: 22px; font-size: .95rem; }
+  nav a { color: var(--ink-2); text-decoration: none; }
+  nav a:hover { color: var(--blue-deep); }
+
+  /* Hero */
+  .hero { padding: 72px 0 56px; }
+  .hero .wrap { display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; align-items: center; }
+  .eyebrow { display: inline-flex; gap: 8px; align-items: center; font-size: .85rem; color: var(--muted); letter-spacing: .02em; }
+  .eyebrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); }
+  h1 { font-size: clamp(2.2rem, 4.6vw, 3.5rem); line-height: 1.08; margin: 14px 0 18px; letter-spacing: -.02em; }
+  h1 em { font-style: normal; color: var(--blue-deep); }
+  .lead { font-size: 1.15rem; color: var(--ink-2); max-width: 34em; margin: 0 0 28px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 20px; border-radius: 12px;
+    font-weight: 600; text-decoration: none; font-size: 1rem;
+    border: 1px solid transparent; transition: transform .12s ease, background .12s ease;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn.primary:hover { background: #000; }
+  .btn.ghost { border-color: var(--line); color: var(--ink); background: #fff; }
+  .meta { margin-top: 18px; font-size: .88rem; color: var(--muted); }
+
+  /* Typing demo */
+  .demo {
+    background: var(--ink); color: #e9e8e3; border-radius: 22px; padding: 22px 24px 26px;
+    box-shadow: 0 30px 60px -30px rgba(27,30,35,.55);
+    position: relative;
+  }
+  .demo-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; font-size: .82rem; color: #9b9a95; }
+  .tray { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+  .tray-icon { width: 22px; height: 22px; border-radius: 6px; background: var(--blue); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 13px; font-family: var(--sans); transition: background .2s; }
+  .tray-icon.en { background: var(--muted); }
+  .rows { display: grid; gap: 14px; }
+  .row { display: grid; grid-template-columns: 7.5em 1fr; gap: 14px; align-items: baseline; }
+  .row .lbl { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: #8c8b86; }
+  .keys { font-family: var(--mono); color: #c9c7bf; min-height: 1.6em; word-break: break-all; }
+  .keys .k-new { color: var(--orange); }
+  .out { font-size: 1.7rem; font-weight: 600; min-height: 1.4em; color: #fff; }
+  .caret { display: inline-block; width: 2px; height: 1.1em; background: var(--blue); vertical-align: -0.15em; margin-left: 2px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .note { margin-top: 18px; font-size: .85rem; color: #9b9a95; min-height: 1.4em; }
+  @media (prefers-reduced-motion: reduce) { .caret { animation: none; } .btn { transition: none; } }
+
+  /* Sections */
+  section { padding: 64px 0; }
+  section.alt { background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); letter-spacing: -.01em; margin: 0 0 10px; }
+  .sub { color: var(--muted); margin: 0 0 36px; max-width: 40em; }
+
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+  section:not(.alt) .card { background: #fff; }
+  .card h3 { margin: 0 0 6px; font-size: 1.06rem; }
+  .card p { margin: 0; color: var(--ink-2); font-size: .96rem; }
+  .card .ex { margin-top: 12px; font-family: var(--mono); font-size: .88rem; color: var(--muted); }
+  .card .ex b { color: var(--blue-deep); font-weight: 600; font-family: var(--sans); }
+
+  .platforms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .plat { border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; background: #fff; display: flex; flex-direction: column; }
+  .plat h3 { margin: 0 0 4px; font-size: 1.2rem; }
+  .plat .tag { font-size: .8rem; color: var(--muted); margin-bottom: 14px; }
+  .plat ul { margin: 0 0 16px; padding-left: 1.1em; color: var(--ink-2); font-size: .95rem; }
+  .plat li { margin: 4px 0; }
+  pre {
+    margin: auto 0 0; background: var(--ink); color: #e9e8e3; border-radius: 12px;
+    padding: 14px 16px; overflow-x: auto; font-size: .85rem; line-height: 1.55;
+  }
+  pre .c { color: #8c8b86; }
+
+  table.icons { border-collapse: collapse; width: 100%; max-width: 560px; margin-top: 8px; }
+  table.icons td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .ic { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-weight: 800; position: relative; }
+  .ic.vi { background: var(--blue); }
+  .ic.en { background: var(--muted); }
+  .ic .adm { position: absolute; right: -4px; bottom: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--orange); border: 2px solid #fff; }
+
+  .why { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: start; }
+  .why ol { padding-left: 1.2em; color: var(--ink-2); }
+  .why ol li { margin: 8px 0; }
+
+  footer { padding: 40px 0 56px; color: var(--muted); font-size: .9rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+  footer .right { margin-left: auto; display: flex; gap: 18px; }
+  footer a { color: var(--ink-2); }
+
+  @media (max-width: 880px) {
+    .hero .wrap, .why { grid-template-columns: 1fr; }
+    .features, .platforms { grid-template-columns: 1fr; }
+    nav { display: none; }
+    .hero { padding-top: 44px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="18" fill="#ECECEC"/>
+        <path d="M8 28Q8 20 16 20L19 10.5Q20 9 21.2 10.5L27 20H37L42.8 10.5Q44 9 45 10.5L48 20Q56 20 56 28V48Q56 56 48 56H16Q8 56 8 48Z" fill="#1B1E23"/>
+        <path d="M20 31L32 47L44 31" fill="none" stroke="#3B8BF5" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M34 25.5L40.5 21" fill="none" stroke="#F7941D" stroke-width="4.5" stroke-linecap="round"/>
+      </svg>
+      MeowVKey
+    </a>
+    <nav aria-label="Mục lục">
+      <a href="#tinh-nang">Tính năng</a>
+      <a href="#tai-ve">Tải về</a>
+      <a href="#game">Gõ trong game</a>
+      <a href="https://github.com/meow-home/meow-vkey">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow"><span class="dot"></span>Mã nguồn mở · viết bằng Rust</span>
+      <h1>Bộ gõ tiếng Việt <em>nhỏ gọn</em>, gõ được cả trong game.</h1>
+      <p class="lead">Telex và VNI, Unicode dựng sẵn, có kiểm tra chính tả. Một file chạy duy nhất cho Windows, macOS và Linux: tải về, mở lên là gõ.</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/meow-home/meow-vkey/releases/latest">Tải bản mới nhất</a>
+        <a class="btn ghost" href="https://github.com/meow-home/meow-vkey">Xem mã nguồn</a>
+      </div>
+      <p class="meta">Không cần cài đặt · Không cần .NET · Windows x64, Linux x64</p>
+    </div>
+
+    <div class="demo" aria-label="Minh hoạ gõ Telex">
+      <div class="demo-bar">
+        <span>Telex</span>
+        <span class="tray"><span id="trayIcon" class="tray-icon">V</span><span id="trayText">Tiếng Việt</span></span>
+      </div>
+      <div class="rows">
+        <div class="row"><span class="lbl">Bạn gõ</span><span class="keys" id="keys"></span></div>
+        <div class="row"><span class="lbl">Ra chữ</span><span class="out"><span id="out"></span><span class="caret"></span></span></div>
+      </div>
+      <div class="note" id="note"></div>
+    </div>
+  </div>
+</div>
+
+<section class="alt" id="tinh-nang">
+  <div class="wrap">
+    <h2>Gõ đúng ý, không phải sửa lại</h2>
+    <p class="sub">Những chỗ hay vướng khi gõ tiếng Việt hằng ngày, MeowVKey lo sẵn.</p>
+    <div class="features">
+      <div class="card">
+        <h3>Telex và VNI</h3>
+        <p>Hai kiểu gõ quen thuộc, bảng mã Unicode dựng sẵn, dán vào đâu cũng đúng.</p>
+        <div class="ex">tieengs vieetj → <b>tiếng việt</b></div>
+      </div>
+      <div class="card">
+        <h3>Kiểm tra chính tả</h3>
+        <p>Gõ tiếng Anh xen kẽ không bị biến thành tiếng Việt.</p>
+        <div class="ex">with, text, office → <b>with, text, office</b></div>
+      </div>
+      <div class="card">
+        <h3>Bỏ dấu cuối từ</h3>
+        <p>Gõ hết chữ rồi mới thêm dấu cũng được, dấu tự về đúng chỗ.</p>
+        <div class="ex">suawr → <b>sửa</b> · tuongwr → <b>tưởng</b></div>
+      </div>
+      <div class="card">
+        <h3>Xoá lùi để sửa dấu</h3>
+        <p>Gõ xong một từ, xoá lùi về là sửa dấu tiếp được.</p>
+        <div class="ex">viet ⎵ ⌫ j → <b>việt</b></div>
+      </div>
+      <div class="card">
+        <h3>Dấu kiểu cũ hoặc mới</h3>
+        <p>Chọn cách đặt dấu theo thói quen của bạn.</p>
+        <div class="ex"><b>hòa, thủy</b> hoặc <b>hoà, thuỷ</b></div>
+      </div>
+      <div class="card">
+        <h3>Phím tắt tự chọn</h3>
+        <p>Mặc định <kbd>Ctrl</kbd>+<kbd>Shift</kbd>, đổi sang tổ hợp bạn thích.</p>
+        <div class="ex"><kbd>Alt</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Space</kbd> · <kbd>F9</kbd></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="tai-ve">
+  <div class="wrap">
+    <h2>Tải về và chạy</h2>
+    <p class="sub">Mỗi hệ điều hành một file. Bản build sẵn cho Windows và Linux có ở trang <a href="https://github.com/meow-home/meow-vkey/releases/latest">Releases</a>, kèm <code>SHA256SUMS.txt</code> để kiểm tra.</p>
+    <div class="platforms">
+      <div class="plat">
+        <h3>Windows</h3>
+        <div class="tag">x64 · file .exe</div>
+        <ul>
+          <li>Tải <code>meow-vkey.exe</code>, mở là chạy</li>
+          <li>Bấm trái icon khay: bật/tắt tiếng Việt</li>
+          <li>Bấm phải: Telex/VNI, chính tả, chế độ game, quyền Admin, khởi động cùng Windows</li>
+          <li>Cấu hình lưu ở <code>meow-vkey.ini</code> cạnh file exe</li>
+        </ul>
+        <a class="btn primary" href="https://github.com/meow-home/meow-vkey/releases/latest">Tải cho Windows</a>
+      </div>
+      <div class="plat">
+        <h3>macOS</h3>
+        <div class="tag">build từ mã nguồn</div>
+        <ul>
+          <li>Cấp quyền Accessibility một lần là gõ được mọi nơi</li>
+          <li>Có thông báo góc màn hình khi bật/tắt</li>
+        </ul>
+<pre><span class="c"># lần đầu sẽ hỏi quyền Trợ năng</span>
+./meow-vkey
+./meow-vkey --vni
+./meow-vkey --hotkey alt+z
+./meow-vkey --autostart on</pre>
+      </div>
+      <div class="plat">
+        <h3>Linux</h3>
+        <div class="tag">x64 · file .tar.gz</div>
+        <ul>
+          <li>Đọc phím từ <code>/dev/input</code>, gửi qua <code>uinput</code></li>
+          <li>X11: gõ mọi ứng dụng qua XTest</li>
+          <li>Wayland: chạy ở ứng dụng GTK</li>
+        </ul>
+<pre>sudo -E ./meow-vkey
+sudo -E ./meow-vkey --hotkey ctrl+space</pre>
+      </div>
+    </div>
+
+    <h3 style="margin:44px 0 4px">Icon dưới khay hệ thống (Windows)</h3>
+    <table class="icons">
+      <tr><td style="width:52px"><span class="ic vi">V</span></td><td>Đang gõ tiếng Việt</td></tr>
+      <tr><td><span class="ic en">E</span></td><td>Đang gõ tiếng Anh</td></tr>
+      <tr><td><span class="ic vi">V<span class="adm"></span></span></td><td>Chấm cam: đang chạy quyền Admin</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="alt" id="game">
+  <div class="wrap why">
+    <div>
+      <h2>Vì sao phải chạy quyền Admin để gõ trong game?</h2>
+      <p class="sub" style="margin-bottom:0">Windows không cho chương trình chạy quyền thường gửi phím vào cửa sổ chạy quyền cao hơn (cơ chế UIPI). Nhiều game và launcher chạy bằng quyền Admin, nên bộ gõ cũng phải chạy Admin mới gõ được vào đó.</p>
+    </div>
+    <div>
+      <p style="margin-top:0">Bật <b>“Luôn chạy quyền Admin”</b> thì:</p>
+      <ol>
+        <li>MeowVKey tự mở lại chính nó bằng quyền Admin (Windows hỏi UAC một lần).</li>
+        <li>Bật thêm <b>“Khởi động cùng Windows”</b>, MeowVKey đăng ký tác vụ Task Scheduler chạy quyền cao nhất lúc đăng nhập, nên không bị hỏi UAC mỗi lần mở máy.</li>
+      </ol>
+      <p><b>Chế độ game</b> gửi từng phím một và dùng scancode cho phím xoá, hợp với các game đọc phím kiểu cũ.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Build từ mã nguồn</h2>
+    <p class="sub">Cần Rust. Trên Linux cần thêm <code>libx11-dev</code> và <code>libxtst-dev</code>.</p>
+<pre style="max-width:620px">git clone https://github.com/meow-home/meow-vkey
+cd meow-vkey
+cargo test --lib          <span class="c"># test bộ gõ</span>
+cargo build --release     <span class="c"># file chạy ở target/release/</span></pre>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>MeowVKey · bộ gõ tiếng Việt viết bằng Rust</span>
+    <span class="right">
+      <a href="https://github.com/meow-home/meow-vkey">GitHub</a>
+      <a href="https://github.com/meow-home/meow-vkey/releases">Releases</a>
+      <a href="https://github.com/meow-home/meow-vkey/issues">Báo lỗi</a>
+    </span>
+  </div>
+</footer>
+
+<script>
+// Minh hoạ gõ Telex: phát lại từng phím của vài ví dụ có sẵn (không phải bộ gõ thật).
+(function () {
+  // Mỗi ví dụ: danh sách [phím, chữ hiển thị sau phím đó].
+  var demos = [
+    { note: "Telex cơ bản: aa → â, ee → ê, j → dấu nặng",
+      seq: [["t","t"],["i","ti"],["e","tie"],["e","tiê"],["n","tiên"],["g","tiêng"],["s","tiếng"],[" ","tiếng "],["v","tiếng v"],["i","tiếng vi"],["e","tiếng vie"],["e","tiếng viê"],["t","tiếng viêt"],["j","tiếng việt"]] },
+    { note: "Bỏ dấu cuối từ: dấu tự về đúng chỗ",
+      seq: [["s","s"],["u","su"],["a","sua"],["w","sưa"],["r","sửa"]] },
+    { note: "Kiểm tra chính tả: chữ tiếng Anh giữ nguyên",
+      seq: [["t","t"],["e","te"],["x","tẽ"],["t","text"],[" ","text "],["w","text ư"],["i","text ưi"],["t","text wit"],["h","text with"]] },
+    { note: "Xoá lùi về từ trước để sửa dấu",
+      seq: [["v","v"],["i","vi"],["e","vie"],["t","viet"],[" ","viet "],["⌫","viet"],["e","viêt"],["j","việt"]] }
+  ];
+  var keysEl = document.getElementById("keys");
+  var outEl = document.getElementById("out");
+  var noteEl = document.getElementById("note");
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function show(demo, i) {
+    var typed = demo.seq.slice(0, i).map(function (s) { return s[0] === " " ? "⎵" : s[0]; });
+    keysEl.innerHTML = "";
+    typed.forEach(function (k, idx) {
+      var span = document.createElement("span");
+      span.textContent = k;
+      if (idx === typed.length - 1) span.className = "k-new";
+      keysEl.appendChild(span);
+    });
+    outEl.textContent = i ? demo.seq[i - 1][1] : "";
+  }
+
+  if (reduce) {
+    var d = demos[0]; noteEl.textContent = d.note; show(d, d.seq.length); return;
+  }
+  var di = 0, si = 0;
+  function tick() {
+    var d = demos[di];
+    if (si === 0) noteEl.textContent = d.note;
+    show(d, si);
+    if (si < d.seq.length) { si++; setTimeout(tick, si === 1 ? 500 : 230); }
+    else { si = 0; di = (di + 1) % demos.length; setTimeout(tick, 2200); }
+  }
+  tick();
+})();
+</script>
+</body>
+</html>
