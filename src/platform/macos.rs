@@ -156,8 +156,11 @@ impl State {
                 let mut buf = [0u16; 4];
                 let mut len = 0usize;
                 CGEventKeyboardGetUnicodeString(ev, buf.len(), &mut len, buf.as_mut_ptr());
+                // Mũi tên, Home/End, PageUp/Down, F1-F12... trả về ký tự trong vùng
+                // U+F700-U+F8FF: đó là phím điều hướng, không phải chữ, nên xoá trạng thái
+                // (không để bộ gõ coi là dấu ngăn cách từ rồi xoá lùi nhầm chỗ).
                 let ch = if len == 1 { char::from_u32(buf[0] as u32) } else { None };
-                let Some(c) = ch else {
+                let Some(c) = ch.filter(|c| !('\u{F700}'..='\u{F8FF}').contains(c)) else {
                     self.engine.reset();
                     return false;
                 };
