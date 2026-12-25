@@ -216,18 +216,38 @@ impl Word {
     }
 
     /// "uo" -> "ươ". Some(kết quả) nếu có cặp uo.
+    /// Riêng "thuo", "huo", "khuo" chưa có chữ phía sau thì -> "uơ" (thuở, huơ, khuơ);
+    /// gõ thêm chữ thì `push_plain` đổi tiếp thành "ươ" (thương, hươu).
     fn horn_uo(&mut self, s: usize, e: usize) -> Option<bool> {
         for k in s..e.saturating_sub(1) {
             if self.letters[k].base == 'u' && self.letters[k + 1].base == 'o' {
-                let both = self.letters[k].mark == Mark::Horn && self.letters[k + 1].mark == Mark::Horn;
+                let (u, o) = (self.letters[k].mark, self.letters[k + 1].mark);
+                let open = u == Mark::None
+                    && k + 2 == self.letters.len()
+                    && matches!(self.plain(0, k).as_str(), "th" | "h" | "kh");
+                let both = o == Mark::Horn && (u == Mark::Horn || open);
                 let m = if both { Mark::None } else { Mark::Horn };
-                self.letters[k].mark = m;
+                self.letters[k].mark = if open { Mark::None } else { m };
                 self.letters[k + 1].mark = m;
                 self.undone |= both;
                 return Some(!both);
             }
         }
         None
+    }
+
+    /// Thêm một chữ thường. "uơ" có chữ theo sau thì thành "ươ": "thuơ" + "ng" -> "thương".
+    fn push_plain(&mut self, c: char) {
+        let l = Letter::plain(c);
+        if let (Some((s, e)), 'c' | 'i' | 'm' | 'n' | 'p' | 't' | 'u') = (self.vowel_span(), l.base) {
+            if e == self.letters.len() && e - s == 2 {
+                let (u, o) = (self.letters[s], self.letters[s + 1]);
+                if u.base == 'u' && u.mark == Mark::None && o.base == 'o' && o.mark == Mark::Horn {
+                    self.letters[s].mark = Mark::Horn;
+                }
+            }
+        }
+        self.letters.push(l);
     }
 
     fn apply_horn(&mut self, telex_w: Option<char>) -> bool {
@@ -413,7 +433,7 @@ fn analyze(raw: &[char], opts: &Options) -> (String, bool) {
             w = t;
         }
         if !used {
-            w.letters.push(Letter::plain(c));
+            w.push_plain(c);
         }
         if w.undone && !was_undone && i + 1 < raw.len() {
             undo_mid = true;
@@ -650,6 +670,44 @@ mod tests {
         for (i, o) in cases {
             assert_eq!(tx(i), o, "telex {i}");
         }
+    }
+
+    #[test]
+    fn open_uo_horn() {
+        let cases = [
+            ("thuowr", "thuở"),
+            ("thuorw", "thuở"),
+            ("Thuowr", "Thuở"),
+            ("THUOWR", "THUỞ"),
+            ("huow", "huơ"),
+            ("khuow", "khuơ"),
+            ("quowr", "quở"),
+            // có chữ phía sau thì vẫn là "ươ"
+            ("thuowng", "thương"),
+            ("thuongw", "thương"),
+            ("thuowngf", "thường"),
+            ("thuowcs", "thước"),
+            ("huowng", "hương"),
+            ("huowu", "hươu"),
+            ("khuowts", "khướt"),
+            ("thuowij", "thượi"),
+            ("nguow", "ngươ"),
+            // gõ rõ cả hai dấu móc
+            ("thuwow", "thươ"),
+            ("thuwowng", "thương"),
+            // gõ lặp "w" để huỷ
+            ("thuoww", "thuow"),
+        ];
+        for (i, o) in cases {
+            assert_eq!(tx(i), o, "telex {i}");
+        }
+        assert_eq!(vni("thuo73"), "thuở");
+        assert_eq!(vni("thuo7ng2"), "thường");
+
+        let mut e = Engine::new(Options::default());
+        assert_eq!(type_str(&mut e, "thuowr nhor, thuowngf"), "thuở nhỏ, thường");
+        e.reset();
+        assert_eq!(type_str(&mut e, "thuow <r"), "thuở");
     }
 
     #[test]
