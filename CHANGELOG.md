@@ -4,6 +4,13 @@ Mọi thay đổi đáng chú ý của MeowVKey được ghi ở đây. Định 
 [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), đánh số theo
 [SemVer](https://semver.org/lang/vi/).
 
+## [0.1.2] - 2026-12-25
+
+### Sửa lỗi
+
+- Không gõ được chữ "thuở" (ra "thưở"). Giờ `thuowr` (Telex) hoặc `thuo73` (VNI) ra "thuở";
+  tương tự với "huơ", "khuơ". Các chữ như "thương", "hương", "hươu" vẫn gõ như cũ.
+
 ## [0.1.1] - 2026-12-11
 
 ### Thêm
@@ -32,5 +39,6 @@ Bản phát hành đầu tiên.
   khởi động cùng Windows không hỏi UAC.
 - Sửa: phím tắt bật/tắt không hoạt động sau khi khoá màn hình (Windows).
 
+[0.1.2]: https://github.com/meow-home/meow-vkey/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/meow-home/meow-vkey/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/meow-home/meow-vkey/releases/tag/v0.1.0
